@@ -1,0 +1,112 @@
+.TH URANIUM 1 "December 2026" "Uranium" "User Commands"
+.SH NAME
+uranium \- cross-platform terminal web browser with embedded web window
+.SH SYNOPSIS
+.B uranium
+[\fICOMMAND\fR|\fIOPTIONS\fR] [\fIURL\fR]
+.SH DESCRIPTION
+.B uranium
+is a portable C99 web browser that renders web pages directly inside a terminal
+session without launching an external browser. It automatically detects and uses
+the host machine's system language, runs across Unix, Linux, macOS, Android, iOS,
+and Windows, and supports spawning its own embedded native web window via
+\fB\-\-window\fR or the interactive \fBwindow\fR command.
+.PP
+On POSIX platforms (Unix, Linux, macOS, Android, iOS), build configuration is
+handled by \fB./configure\fR which generates a \fBMakefile\fR. On Windows,
+configuration and command registration live directly in \fBconfig.h\fR.
+.SH OPTIONS
+.TP
+.BR \-w ", " \-\-window " [\fIURL\fR]"
+Create an embedded Uranium web window host (GTK/WebKitGTK on Linux/Unix,
+WKWebView on macOS/iOS, Win32/WebView2 on Windows) without opening an external
+browser.
+.TP
+.BR \-\-dump " \fIURL\fR"
+Fetch and render \fIURL\fR as plain wrapped text to standard output and exit.
+.TP
+.BR \-\-lang
+Print the detected host machine language code and raw OS locale identifier.
+.TP
+.BR \-\-logo
+Print the Uranium crystal emblem in ANSI terminal graphics.
+.TP
+.BR \-v ", " \-\-version
+Print version, operating system, build system, and embedded window backend.
+.TP
+.BR \-h ", " \-\-help
+Display a short usage summary and exit.
+.SH INTERACTIVE COMMANDS
+Inside the \fBuranium>\fR prompt, enter a URL, a link number, or any command:
+.TP
+.BR open " \fIURL\fR (aliases: " go ", " o ")"
+Open an \fBhttp://\fR, \fBhttps://\fR, or \fBuranium://\fR address.
+.TP
+.BR window " [\fIURL\fR] (aliases: " win ", " w ")"
+Open an embedded native Uranium web window for the active or specified URL.
+.TP
+.BR links " (aliases: " ls ", " l ")"
+List all numbered links discovered on the active page.
+.TP
+.BR follow " \fIN\fR (or just type \fIN\fR)"
+Navigate directly to link number \fIN\fR inside the terminal.
+.TP
+.BR back ", " forward ", " reload
+Navigate backward, forward, or refresh the current page.
+.TP
+.BR find " \fITEXT\fR (or " /\fITEXT\fR ")"
+Search for matching lines in the rendered page buffer.
+.TP
+.BR bookmark ", " bookmarks
+Save the current URL or list saved bookmarks.
+.TP
+.BR history " (aliases: " hist ", " h ")"
+Print session navigation history.
+.TP
+.BR lang " [\fICODE\fR|" auto "]"
+Display or switch the interface language. Use \fBauto\fR to re-read the host
+machine's OS locale.
+.TP
+.BR config " (alias: " info ")"
+Show OS platform, compiler build entry, network transport, window backend, and
+detected locale.
+.TP
+.BR logo ", " clear ", " help ", " quit
+Render emblem, clear screen, display command list, or exit Uranium.
+.SH BUILT-IN PAGES
+.BR uranium://home ,
+.BR uranium://docs ,
+.BR uranium://platforms ,
+.BR uranium://manual ,
+.BR uranium://man ,
+.BR uranium://license ,
+.BR uranium://agents ,
+.BR uranium://config .
+.SH ENVIRONMENT
+.TP
+.BR LC_ALL ", " LC_MESSAGES ", " LANGUAGE ", " LANG
+POSIX environment variables inspected in priority order to select Uranium's
+default language automatically.
+.SH FILES
+.TP
+.I configure
+POSIX shell script that probes the platform and generates \fIMakefile\fR.
+.TP
+.I config.h
+Windows configuration header defining build flags, WinHTTP, embedded window
+macros, and the unified command table.
+.TP
+.I LICENSE
+MIT License text.
+.TP
+.I MANUAL.md
+Extended end-user manual.
+.TP
+.I agents.md
+Engineering guide for contributors and coding agents.
+.SH LICENSE
+MIT License. See \fILICENSE\fR for full terms.
+.SH SEE ALSO
+.BR curl (1),
+.BR make (1),
+.BR man (1)

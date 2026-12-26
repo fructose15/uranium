@@ -1,0 +1,355 @@
+#!/bin/sh
+# Uranium CLI configure script
+# Generates Makefile for macOS, Unix/BSD, Linux, Android (Termux/NDK), and iOS (iSH/Xcode SDK).
+# For Windows builds, use config.h with build.bat or Makefile.win instead.
+
+set -eu
+
+PREFIX="/usr/local"
+TARGET="auto"
+CC_OVERRIDE=""
+WITH_TLS="auto"
+WITH_CURL="auto"
+WITH_NCURSES="auto"
+WITH_WEBVIEW="auto"
+WITH_X11="auto"
+DEFAULT_LANG="auto"
+DEBUG=0
+
+usage() {
+  cat <<'EOF'
+Usage: ./configure [OPTIONS]
+
+Generate Makefile for building Uranium CLI on POSIX platforms.
+On Windows, compile directly with config.h via build.bat or nmake -f Makefile.win.
+
+Options:
+  --prefix=PATH         Install prefix (default: /usr/local)
+  --target=OS           Target OS: auto, linux, macos, unix, android, ios
+  --cc=COMPILER         Override C compiler (e.g. clang, gcc, aarch64-linux-android-clang)
+  --with-curl=MODE      libcurl support: auto, yes, no (default: auto)
+  --with-tls=MODE       TLS backend via OpenSSL/libcurl: auto, yes, no (default: auto)
+  --with-ncurses=MODE   ncurses support: auto, yes, no (default: auto)
+  --with-webview=MODE   Embedded native web window (WebKitGTK/WKWebView): auto, yes, no
+  --with-x11=MODE       Native X11 window fallback (Linux/Unix): auto, yes, no
+  --lang=CODE           Default fallback locale (default: auto = detect host OS locale)
+  --debug               Build with debug symbols (-g -O0)
+  --help                Show this help text and exit
+EOF
+}
+
+for arg in "$@"; do
+  case "$arg" in
+    --prefix=*) PREFIX="${arg#*=}" ;;
+    --target=*) TARGET="${arg#*=}" ;;
+    --cc=*) CC_OVERRIDE="${arg#*=}" ;;
+    --with-curl=*) WITH_CURL="${arg#*=}" ;;
+    --with-curl) WITH_CURL="yes" ;;
+    --without-curl) WITH_CURL="no" ;;
+    --with-tls=*) WITH_TLS="${arg#*=}" ;;
+    --with-tls) WITH_TLS="yes" ;;
+    --without-tls) WITH_TLS="no" ;;
+    --with-ncurses=*) WITH_NCURSES="${arg#*=}" ;;
+    --with-ncurses) WITH_NCURSES="yes" ;;
+    --without-ncurses) WITH_NCURSES="no" ;;
+    --with-webview=*) WITH_WEBVIEW="${arg#*=}" ;;
+    --with-webview) WITH_WEBVIEW="yes" ;;
+    --without-webview) WITH_WEBVIEW="no" ;;
+    --with-x11=*) WITH_X11="${arg#*=}" ;;
+    --with-x11) WITH_X11="yes" ;;
+    --without-x11) WITH_X11="no" ;;
+    --lang=*) DEFAULT_LANG="${arg#*=}" ;;
+    --debug) DEBUG=1 ;;
+    --help|-h) usage; exit 0 ;;
+    *)
+      printf "configure: unknown option '%s'\n" "$arg" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+# 1. Detect host OS if target=auto
+UNAME_S="$(uname -s 2>/dev/null || printf unknown)"
+UNAME_M="$(uname -m 2>/dev/null || printf unknown)"
+
+if [ "$TARGET" = "auto" ]; then
+  case "$UNAME_S" in
+    Darwin)
+      case "$UNAME_M" in
+        iPhone*|iPad*|iPod*) TARGET="ios" ;;
+        *) TARGET="macos" ;;
+      esac
+      ;;
+    Linux)
+      if [ -n "${TERMUX_VERSION:-}" ] || [ -d /data/data/com.termux ]; then
+        TARGET="android"
+      else
+        TARGET="linux"
+      fi
+      ;;
+    FreeBSD|OpenBSD|NetBSD|DragonFly|SunOS|AIX)
+      TARGET="unix"
+      ;;
+    MINGW*|MSYS*|CYGWIN*)
+      printf "configure: Windows environment detected (%s).\n" "$UNAME_S"
+      printf "configure: On Windows, Uranium uses config.h directly.\n"
+      printf "configure: Run build.bat or: gcc -std=c99 -I. -Isrc src/*.c -o uranium.exe -lwinhttp -lws2_32 -luser32 -lgdi32\n"
+      exit 0
+      ;;
+    *)
+      TARGET="unix"
+      ;;
+  esac
+fi
+
+# 2. Select compiler and platform flags
+CFLAGS="-std=c99 -Wall -Wextra -Wpedantic -D_POSIX_C_SOURCE=200809L"
+OBJCFLAGS="-fobjc-arc -Wall -Wextra"
+LDFLAGS=""
+LIBS="-lm"
+PLATFORM_DEFINE=""
+CC=""
+INSTALL_BIN="${PREFIX}/bin"
+INSTALL_SHARE="${PREFIX}/share/uranium"
+INSTALL_MAN="${PREFIX}/share/man"
+
+if [ "$DEBUG" -eq 1 ]; then
+  CFLAGS="${CFLAGS} -O0 -g -DURANIUM_DEBUG=1"
+  OBJCFLAGS="${OBJCFLAGS} -O0 -g -DURANIUM_DEBUG=1"
+else
+  CFLAGS="${CFLAGS} -O2"
+  OBJCFLAGS="${OBJCFLAGS} -O2"
+fi
+
+case "$TARGET" in
+  linux)
+    PLATFORM_DEFINE="-DURANIUM_PLATFORM_LINUX=1"
+    CC="${CC_OVERRIDE:-$(command -v gcc || command -v clang || command -v cc || true)}"
+    ;;
+  macos)
+    PLATFORM_DEFINE="-DURANIUM_PLATFORM_MACOS=1 -D_DARWIN_C_SOURCE"
+    CC="${CC_OVERRIDE:-$(command -v clang || command -v cc || command -v gcc || true)}"
+    LDFLAGS="${LDFLAGS} -framework CoreFoundation"
+    if [ -d /opt/homebrew/include ]; then
+      CFLAGS="${CFLAGS} -I/opt/homebrew/include"
+      LDFLAGS="${LDFLAGS} -L/opt/homebrew/lib"
+    elif [ -d /usr/local/include ]; then
+      CFLAGS="${CFLAGS} -I/usr/local/include"
+      LDFLAGS="${LDFLAGS} -L/usr/local/lib"
+    fi
+    ;;
+  unix)
+    PLATFORM_DEFINE="-DURANIUM_PLATFORM_UNIX=1"
+    CC="${CC_OVERRIDE:-$(command -v cc || command -v clang || command -v gcc || true)}"
+    ;;
+  android)
+    PLATFORM_DEFINE="-DURANIUM_PLATFORM_ANDROID=1"
+    if [ -n "$CC_OVERRIDE" ]; then
+      CC="$CC_OVERRIDE"
+    elif command -v clang >/dev/null 2>&1; then
+      CC="clang"
+    elif command -v aarch64-linux-android24-clang >/dev/null 2>&1; then
+      CC="aarch64-linux-android24-clang"
+    else
+      CC="$(command -v gcc || command -v cc || true)"
+    fi
+    if [ -n "${PREFIX:-}" ] && [ -d "/data/data/com.termux/files/usr" ] && [ "$PREFIX" = "/usr/local" ]; then
+      PREFIX="/data/data/com.termux/files/usr"
+      INSTALL_BIN="${PREFIX}/bin"
+      INSTALL_SHARE="${PREFIX}/share/uranium"
+    fi
+    CFLAGS="${CFLAGS} -fPIE"
+    LDFLAGS="${LDFLAGS} -pie"
+    ;;
+  ios)
+    PLATFORM_DEFINE="-DURANIUM_PLATFORM_IOS=1 -D_DARWIN_C_SOURCE"
+    if [ -n "$CC_OVERRIDE" ]; then
+      CC="$CC_OVERRIDE"
+    elif command -v xcrun >/dev/null 2>&1; then
+      CC="xcrun -sdk iphoneos clang -arch arm64"
+    else
+      CC="$(command -v clang || command -v cc || true)"
+    fi
+    CFLAGS="${CFLAGS} -miphoneos-version-min=13.0"
+    OBJCFLAGS="${OBJCFLAGS} -miphoneos-version-min=13.0"
+    LDFLAGS="${LDFLAGS} -framework CoreFoundation -framework Foundation"
+    ;;
+  *)
+    printf "configure: invalid target '%s'\n" "$TARGET" >&2
+    exit 1
+    ;;
+esac
+
+if [ -z "$CC" ]; then
+  printf "configure: error: no C compiler found (install gcc or clang)\n" >&2
+  exit 1
+fi
+
+CFLAGS="${CFLAGS} ${PLATFORM_DEFINE} -DURANIUM_DEFAULT_LANG=\"${DEFAULT_LANG}\""
+OBJCFLAGS="${OBJCFLAGS} ${PLATFORM_DEFINE} -DURANIUM_DEFAULT_LANG=\"${DEFAULT_LANG}\""
+
+# 3. Feature detection: pkg-config / headers
+HAS_CURL=0
+if [ "$WITH_CURL" != "no" ]; then
+  if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libcurl 2>/dev/null; then
+    HAS_CURL=1
+    CFLAGS="${CFLAGS} $(pkg-config --cflags libcurl)"
+    LIBS="${LIBS} $(pkg-config --libs libcurl)"
+  elif [ "$WITH_CURL" = "yes" ]; then
+    HAS_CURL=1
+    LIBS="${LIBS} -lcurl"
+  fi
+fi
+
+if [ "$HAS_CURL" -eq 1 ]; then
+  CFLAGS="${CFLAGS} -DURANIUM_USE_CURL=1"
+fi
+
+HAS_TLS=0
+if [ "$WITH_TLS" != "no" ]; then
+  if [ "$HAS_CURL" -eq 1 ]; then
+    HAS_TLS=1
+  elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists openssl 2>/dev/null; then
+    HAS_TLS=1
+    CFLAGS="${CFLAGS} $(pkg-config --cflags openssl)"
+    LIBS="${LIBS} $(pkg-config --libs openssl)"
+  elif [ "$WITH_TLS" = "yes" ]; then
+    HAS_TLS=1
+    LIBS="${LIBS} -lssl -lcrypto"
+  fi
+fi
+
+if [ "$HAS_TLS" -eq 1 ]; then
+  CFLAGS="${CFLAGS} -DURANIUM_USE_TLS=1"
+fi
+
+HAS_NCURSES=0
+if [ "$WITH_NCURSES" != "no" ]; then
+  if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists ncursesw 2>/dev/null; then
+    HAS_NCURSES=1
+    CFLAGS="${CFLAGS} $(pkg-config --cflags ncursesw)"
+    LIBS="${LIBS} $(pkg-config --libs ncursesw)"
+  elif [ "$WITH_NCURSES" = "yes" ]; then
+    HAS_NCURSES=1
+    LIBS="${LIBS} -lncurses"
+  fi
+fi
+
+if [ "$HAS_NCURSES" -eq 1 ]; then
+  CFLAGS="${CFLAGS} -DURANIUM_USE_NCURSES=1"
+fi
+
+HAS_WEBVIEW=0
+EXTRA_SRCS=""
+OBJC_RULE=""
+if [ "$WITH_WEBVIEW" != "no" ]; then
+  if [ "$TARGET" = "macos" ] || [ "$TARGET" = "ios" ]; then
+    HAS_WEBVIEW=1
+    CFLAGS="${CFLAGS} -DURANIUM_USE_WKWEBVIEW=1"
+    OBJCFLAGS="${OBJCFLAGS} -DURANIUM_USE_WKWEBVIEW=1"
+    LDFLAGS="${LDFLAGS} -framework WebKit"
+    if [ "$TARGET" = "macos" ]; then
+      LDFLAGS="${LDFLAGS} -framework Cocoa"
+      EXTRA_SRCS="src/window_macos.m"
+    else
+      LDFLAGS="${LDFLAGS} -framework UIKit"
+      EXTRA_SRCS="src/window_ios.m"
+    fi
+    OBJC_RULE="src/%.o: src/%.m src/window.h config.h
+	\$(CC) \$(OBJCFLAGS) -c \$< -o \$@"
+  elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists webkit2gtk-4.1 2>/dev/null; then
+    HAS_WEBVIEW=1
+    CFLAGS="${CFLAGS} -DURANIUM_USE_WEBKITGTK=1 $(pkg-config --cflags webkit2gtk-4.1)"
+    LIBS="${LIBS} $(pkg-config --libs webkit2gtk-4.1)"
+  elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists webkit2gtk-4.0 2>/dev/null; then
+    HAS_WEBVIEW=1
+    CFLAGS="${CFLAGS} -DURANIUM_USE_WEBKITGTK=1 $(pkg-config --cflags webkit2gtk-4.0)"
+    LIBS="${LIBS} $(pkg-config --libs webkit2gtk-4.0)"
+  elif [ "$WITH_WEBVIEW" = "yes" ]; then
+    HAS_WEBVIEW=1
+    CFLAGS="${CFLAGS} -DURANIUM_USE_WEBKITGTK=1"
+    LIBS="${LIBS} -lwebkit2gtk-4.1 -lgtk-3"
+  fi
+fi
+
+HAS_X11=0
+if [ "$HAS_WEBVIEW" -eq 0 ] && [ "$WITH_X11" != "no" ] && [ "$TARGET" != "macos" ] && [ "$TARGET" != "ios" ]; then
+  if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists x11 2>/dev/null; then
+    HAS_X11=1
+    CFLAGS="${CFLAGS} -DURANIUM_USE_X11=1 $(pkg-config --cflags x11)"
+    LIBS="${LIBS} $(pkg-config --libs x11)"
+  elif [ "$WITH_X11" = "yes" ]; then
+    HAS_X11=1
+    CFLAGS="${CFLAGS} -DURANIUM_USE_X11=1"
+    LIBS="${LIBS} -lX11"
+  fi
+fi
+
+# 4. Generate Makefile
+cat > Makefile <<EOF
+# Generated automatically by ./configure
+# Target: ${TARGET} (${UNAME_M})
+# System locale default: ${DEFAULT_LANG}
+# For Windows builds, use config.h with build.bat or Makefile.win.
+
+CC        = ${CC}
+CFLAGS    = ${CFLAGS} -Isrc -I.
+OBJCFLAGS = ${OBJCFLAGS} -Isrc -I.
+LDFLAGS   = ${LDFLAGS}
+LIBS      = ${LIBS}
+PREFIX    = ${PREFIX}
+BINDIR    = ${INSTALL_BIN}
+SHAREDIR  = ${INSTALL_SHARE}
+MANDIR    = ${INSTALL_MAN}
+
+SRCS = src/main.c src/locale.c src/html.c src/net.c src/window.c ${EXTRA_SRCS}
+OBJS = \$(addsuffix .o,\$(basename \$(SRCS)))
+TARGET = uranium
+
+.PHONY: all install uninstall clean test
+
+all: \$(TARGET)
+
+\$(TARGET): \$(OBJS)
+	\$(CC) \$(OBJS) -o \$@ \$(LDFLAGS) \$(LIBS)
+
+src/%.o: src/%.c src/platform.h src/locale.h src/html.h src/net.h src/window.h src/logo.h config.h
+	\$(CC) \$(CFLAGS) -c \$< -o \$@
+
+${OBJC_RULE}
+
+install: \$(TARGET)
+	install -d "\$(DESTDIR)\$(BINDIR)"
+	install -m 0755 \$(TARGET) "\$(DESTDIR)\$(BINDIR)/\$(TARGET)"
+	install -d "\$(DESTDIR)\$(SHAREDIR)"
+	@if [ -f assets/logo.png ]; then install -m 0644 assets/logo.png "\$(DESTDIR)\$(SHAREDIR)/logo.png"; fi
+	@if [ -f LICENSE ]; then install -m 0644 LICENSE "\$(DESTDIR)\$(SHAREDIR)/LICENSE"; fi
+	@if [ -f MANUAL.md ]; then install -m 0644 MANUAL.md "\$(DESTDIR)\$(SHAREDIR)/MANUAL.md"; fi
+	@if [ -f agents.md ]; then install -m 0644 agents.md "\$(DESTDIR)\$(SHAREDIR)/agents.md"; fi
+	@if [ -f man/uranium.1 ]; then install -d "\$(DESTDIR)\$(MANDIR)/man1" && install -m 0644 man/uranium.1 "\$(DESTDIR)\$(MANDIR)/man1/uranium.1"; fi
+
+uninstall:
+	rm -f "\$(DESTDIR)\$(BINDIR)/\$(TARGET)"
+	rm -f "\$(DESTDIR)\$(MANDIR)/man1/uranium.1"
+	rm -rf "\$(DESTDIR)\$(SHAREDIR)"
+
+test: \$(TARGET)
+	./\$(TARGET) --version
+	./\$(TARGET) --lang
+	./\$(TARGET) help
+	./\$(TARGET) --dump uranium://home | head -n 12
+
+clean:
+	rm -f \$(OBJS) \$(TARGET)
+EOF
+
+printf "checking target platform... %s (%s)\n" "$TARGET" "$UNAME_M"
+printf "checking C compiler... %s\n" "$CC"
+printf "checking libcurl... %s\n" "$([ "$HAS_CURL" -eq 1 ] && printf yes || printf "no (POSIX socket HTTP fallback)")"
+printf "checking TLS/HTTPS... %s\n" "$([ "$HAS_TLS" -eq 1 ] && printf yes || printf no)"
+printf "checking ncurses... %s\n" "$([ "$HAS_NCURSES" -eq 1 ] && printf yes || printf "no (ANSI VT100 mode)")"
+printf "checking embedded webview... %s\n" "$([ "$HAS_WEBVIEW" -eq 1 ] && printf yes || printf "no (terminal window frame fallback)")"
+printf "checking system locale... %s\n" "${LANG:-${LC_ALL:-auto}}"
+printf "creating Makefile... done\n"
+printf "\nReady. Build with: make && sudo make install\n"

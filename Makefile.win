@@ -1,0 +1,24 @@
+# NMake Makefile for Windows (MSVC)
+# Uses config.h directly — no POSIX ./configure needed.
+# Usage: nmake -f Makefile.win
+
+CC      = cl
+CFLAGS  = /nologo /O2 /W3 /utf-8 /I. /Isrc /DURANIUM_PLATFORM_WINDOWS=1 /D_CRT_SECURE_NO_WARNINGS
+LIBS    = winhttp.lib ws2_32.lib user32.lib gdi32.lib
+TARGET  = uranium.exe
+SRCS    = src\main.c src\locale.c src\html.c src\net.c src\window.c
+PREFIX  = %LOCALAPPDATA%\Uranium
+
+all: $(TARGET)
+
+$(TARGET): $(SRCS) config.h src\platform.h src\locale.h src\html.h src\net.h src\window.h src\logo.h
+	$(CC) $(CFLAGS) $(SRCS) /Fe:$(TARGET) /link $(LIBS)
+
+install: $(TARGET)
+	if not exist "$(PREFIX)" mkdir "$(PREFIX)"
+	copy /Y $(TARGET) "$(PREFIX)\$(TARGET)"
+	@if exist assets\logo.png copy /Y assets\logo.png "$(PREFIX)\logo.png"
+
+clean:
+	if exist *.obj del /Q *.obj
+	if exist $(TARGET) del /Q $(TARGET)
