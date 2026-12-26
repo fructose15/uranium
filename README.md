@@ -1,13 +1,6 @@
 # Uranium CLI
 
-```
-    ▄▄██████▄▄    ▄▄   ▄▄
-  ▄████████████▄    ▀     
-  ███▀  ███  ████▄▄       
-  ▀███▄▄███████  ▀██▄
-    ▀▀███  ████████▀
-   ▄▀   ▀▀██████▀▀
-```
+<img width="512" height="512" alt="logo" src="https://github.com/user-attachments/assets/06fc6c6d-757e-44a4-aeca-459acb315d5c" />
 
 Cross-platform terminal web browser written in portable C99 (no official release version — rolling source build).
 Browse websites directly inside your terminal **or** open Uranium's own embedded browser window across **Linux, Unix/BSD, macOS, Windows, Android, and iOS** without launching an external browser.
